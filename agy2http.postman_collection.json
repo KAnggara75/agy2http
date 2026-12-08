@@ -1,0 +1,180 @@
+{
+  "info": {
+    "name": "agy2http",
+    "_postman_id": "a7c2e1b0-4d3f-4e9a-9b1c-8f2d6e5a1001",
+    "description": "Postman collection for agy2http (Antigravity CLI to HTTP API Bridge).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "agy2http_url",
+      "value": "http://127.0.0.1:8085",
+      "type": "string"
+    },
+    {
+      "key": "api_key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "conversation_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "work_dir",
+      "value": "/tmp/agy2http-workspaces",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health Check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{agy2http_url}}/healthz",
+          "host": [
+            "{{agy2http_url}}"
+          ],
+          "path": [
+            "healthz"
+          ]
+        },
+        "description": "Checks whether the agy CLI binary is available and executable."
+      },
+      "response": []
+    },
+    {
+      "name": "Execute Prompt (New Conversation)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "    const data = pm.response.json();",
+              "    if (data.conversation_id) {",
+              "        pm.collectionVariables.set(\"conversation_id\", data.conversation_id);",
+              "    }",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{api_key}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"prompt\": \"Halo, sebutkan 1 angka acak antara 1-100.\"\n}"
+        },
+        "url": {
+          "raw": "{{agy2http_url}}/v1/prompt",
+          "host": [
+            "{{agy2http_url}}"
+          ],
+          "path": [
+            "v1",
+            "prompt"
+          ]
+        },
+        "description": "Starts a new agy conversation and saves conversation_id to collection variables."
+      },
+      "response": []
+    },
+    {
+      "name": "Execute Prompt (Continue Conversation)",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{api_key}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"conversation_id\": \"{{conversation_id}}\",\n  \"prompt\": \"Kalikan angka yang barusan kamu sebutkan dengan 2.\"\n}"
+        },
+        "url": {
+          "raw": "{{agy2http_url}}/v1/prompt",
+          "host": [
+            "{{agy2http_url}}"
+          ],
+          "path": [
+            "v1",
+            "prompt"
+          ]
+        },
+        "description": "Continues an existing conversation using {{conversation_id}}."
+      },
+      "response": []
+    },
+    {
+      "name": "Execute Prompt (Custom work_dir)",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{api_key}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"prompt\": \"Jelaskan struktur direktori pada workspace ini.\",\n  \"work_dir\": \"{{work_dir}}\"\n}"
+        },
+        "url": {
+          "raw": "{{agy2http_url}}/v1/prompt",
+          "host": [
+            "{{agy2http_url}}"
+          ],
+          "path": [
+            "v1",
+            "prompt"
+          ]
+        },
+        "description": "Executes a prompt inside a specific sandboxed work_dir."
+      },
+      "response": []
+    }
+  ]
+}
