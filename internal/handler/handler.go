@@ -162,13 +162,17 @@ func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir, m
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
+	logArgs := append([]string(nil), args...)
+	if len(logArgs) > 0 {
+		logArgs[len(logArgs)-1] = "<redacted>"
+	}
+
 	slog.Info("agy execution started",
 		"agy_version", h.agyVersion,
 		"cmd_bin", h.agyBin,
-		"cmd_args", args,
+		"cmd_args", logArgs,
 		"conversation_id", conversationID,
 		"work_dir", workDir,
-		"in_prompt", prompt,
 	)
 
 	start := time.Now()
@@ -214,7 +218,6 @@ func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir, m
 		"duration_s", parsed.DurationSeconds,
 		"turns", parsed.NumTurns,
 		"out_status", parsed.Status,
-		"out_response", parsed.Response,
 	)
 
 	return &parsed, 0, "", ""
