@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kanggara75/agy2http/internal/server"
+	"github.com/kanggara75/agy2http/internal/handler"
 )
 
 func envOrDefault(key, fallback string) string {
@@ -41,7 +41,7 @@ func main() {
 
 	execTimeout := time.Duration(timeoutSec) * time.Second
 
-	srv := server.New(server.Config{
+	h := handler.New(handler.Config{
 		AgyBin:         agyBin,
 		DefaultWorkDir: baseWorkDir,
 		APIKey:         apiKey,
@@ -51,7 +51,7 @@ func main() {
 
 	httpServer := &http.Server{
 		Addr:         listenAddr,
-		Handler:      srv.Handler(),
+		Handler:      h.Routes(),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: execTimeout + 10*time.Second,
 		IdleTimeout:  60 * time.Second,
