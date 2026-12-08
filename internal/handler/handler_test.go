@@ -192,6 +192,32 @@ exit 1
 		}
 	})
 
+	t.Run("cancels immediately and returns 401 on authentication required", func(t *testing.T) {
+		bin := createMockAgyBin(t, `
+echo "Authentication required. Please visit the URL to log in:"
+sleep 10
+`)
+		h := New(Config{
+			AgyBin:         bin,
+			DefaultWorkDir: t.TempDir(),
+			ExecTimeout:    15 * time.Second,
+			MaxConcurrent:  1,
+		})
+
+		start := time.Now()
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(`{"model":"gemini-4-carbon-low","messages":[{"role":"user","content":"hi"}]}`))
+		rec := httptest.NewRecorder()
+		h.Routes().ServeHTTP(rec, req)
+		elapsed := time.Since(start)
+
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401, got %d: %s", rec.Code, rec.Body.String())
+		}
+		if elapsed > 3*time.Second {
+			t.Fatalf("expected immediate cancellation, took %s", elapsed)
+		}
+	})
+
 	t.Run("rejects empty messages", func(t *testing.T) {
 		h := New(Config{
 			AgyBin:         "true",

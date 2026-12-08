@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -120,6 +121,29 @@ func (h *Handler) resolveWorkDir(reqWorkDir string) (string, int, string) {
 	return workDir, 0, ""
 }
 
+type authDetectWriter struct {
+	buf      *bytes.Buffer
+	onDetect func()
+	detected bool
+	mu       sync.Mutex
+}
+
+func (w *authDetectWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n, err := w.buf.Write(p)
+	if !w.detected {
+		lower := strings.ToLower(w.buf.String())
+		if strings.Contains(lower, "authentication required") || strings.Contains(lower, "please visit the url to log in") {
+			w.detected = true
+			if w.onDetect != nil {
+				w.onDetect()
+			}
+		}
+	}
+	return n, err
+}
+
 func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir, model string) (*dto.AgyCLIOutput, int, string, string) {
 	model = strings.TrimSpace(model)
 	if model == "" {
@@ -157,10 +181,16 @@ func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir, m
 
 	cmd := exec.CommandContext(ctx, h.agyBin, args...)
 	cmd.Dir = workDir
+	cmd.Env = append(os.Environ(), "BROWSER=true")
 
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	authDetected := false
+	onAuth := func() {
+		authDetected = true
+		cancel()
+	}
+	cmd.Stdout = io.Writer(&authDetectWriter{buf: &stdout, onDetect: onAuth})
+	cmd.Stderr = io.Writer(&authDetectWriter{buf: &stderr, onDetect: onAuth})
 
 	logArgs := append([]string(nil), args...)
 	if len(logArgs) > 0 {
@@ -192,7 +222,12 @@ func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir, m
 		if strings.Contains(lowerErr, "invalid model selection") || strings.Contains(lowerErr, "is not recognized as a known model") {
 			return nil, http.StatusBadRequest, "invalid_model", ""
 		}
-		if strings.Contains(lowerErr, "login") || strings.Contains(lowerErr, "oauth") || strings.Contains(lowerErr, "unauthenticated") {
+		if authDetected ||
+			strings.Contains(lowerErr, "authentication required") ||
+			strings.Contains(lowerErr, "authentication failed") ||
+			strings.Contains(lowerErr, "login") ||
+			strings.Contains(lowerErr, "oauth") ||
+			strings.Contains(lowerErr, "unauthenticated") {
 			return nil, http.StatusUnauthorized, "oauth_session_expired", "agy requires interactive OAuth re-authentication on host"
 		}
 
