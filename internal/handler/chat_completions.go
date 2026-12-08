@@ -1,0 +1,118 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/kanggara75/agy2http/internal/dto"
+)
+
+func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	var req dto.OpenAIChatRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":{"message":"invalid json payload","type":"invalid_request_error"}}`))
+		return
+	}
+
+	var promptParts []string
+	for _, m := range req.Messages {
+		content := strings.TrimSpace(m.Content)
+		if content == "" {
+			continue
+		}
+		if len(req.Messages) == 1 {
+			promptParts = append(promptParts, content)
+		} else {
+			promptParts = append(promptParts, m.Role+": "+content)
+		}
+	}
+	prompt := strings.TrimSpace(strings.Join(promptParts, "\n"))
+	if prompt == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":{"message":"messages must contain at least one non-empty content","type":"invalid_request_error"}}`))
+		return
+	}
+
+	workDir, statusCode, errMsg := h.resolveWorkDir(req.WorkDir)
+	if statusCode != 0 {
+		errType := "invalid_request_error"
+		if statusCode >= 500 {
+			errType = "server_error"
+		}
+		w.WriteHeader(statusCode)
+		json.NewEncoder(w).Encode(map[string]any{
+			"error": map[string]string{
+				"message": errMsg,
+				"type":    errType,
+			},
+		})
+		return
+	}
+
+	parsed, statusCode, errCode, detail := h.executeAgy(r, prompt, req.ConversationID, workDir)
+	if statusCode != 0 {
+		errType := "server_error"
+		switch statusCode {
+		case http.StatusUnauthorized:
+			errType = "authentication_error"
+		case http.StatusTooManyRequests:
+			errType = "rate_limit_error"
+		}
+		msg := errCode
+		if detail != "" {
+			msg = detail
+		}
+		w.WriteHeader(statusCode)
+		json.NewEncoder(w).Encode(map[string]any{
+			"error": map[string]string{
+				"message": msg,
+				"type":    errType,
+				"code":    errCode,
+			},
+		})
+		return
+	}
+
+	model := req.Model
+	if model == "" {
+		model = "agy"
+	}
+
+	promptTokens := usageInt(parsed.Usage, "input_tokens")
+	completionTokens := usageInt(parsed.Usage, "output_tokens")
+	totalTokens := usageInt(parsed.Usage, "total_tokens")
+	if totalTokens == 0 {
+		totalTokens = promptTokens + completionTokens
+	}
+
+	resp := dto.OpenAIChatResponse{
+		ID:      "chatcmpl-" + parsed.ConversationID,
+		Object:  "chat.completion",
+		Created: time.Now().Unix(),
+		Model:   model,
+		Choices: []dto.OpenAIChatChoice{
+			{
+				Index: 0,
+				Message: dto.OpenAIChatMessage{
+					Role:    "assistant",
+					Content: parsed.Response,
+				},
+				FinishReason: "stop",
+			},
+		},
+		Usage: dto.OpenAIUsage{
+			PromptTokens:     promptTokens,
+			CompletionTokens: completionTokens,
+			TotalTokens:      totalTokens,
+		},
+		ConversationID: parsed.ConversationID,
+	}
+
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(resp)
+}
