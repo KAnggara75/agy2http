@@ -175,6 +175,61 @@
         "description": "Executes a prompt inside a specific sandboxed work_dir."
       },
       "response": []
+    },
+    {
+      "name": "Chat Completions (OpenAI Standard)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "    const data = pm.response.json();",
+              "    if (data.conversation_id) {",
+              "        pm.collectionVariables.set(\"conversation_id\", data.conversation_id);",
+              "    }",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{api_key}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"model\": \"agy\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Halo, sebutkan 1 angka acak antara 1-100.\"\n    }\n  ]\n}"
+        },
+        "url": {
+          "raw": "{{agy2http_url}}/v1/chat/completions",
+          "host": [
+            "{{agy2http_url}}"
+          ],
+          "path": [
+            "v1",
+            "chat",
+            "completions"
+          ]
+        },
+        "description": "OpenAI-compatible Chat Completions endpoint."
+      },
+      "response": []
     }
   ]
 }
