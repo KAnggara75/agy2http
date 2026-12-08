@@ -129,6 +129,69 @@ echo '{"conversation_id":"conv-openai-1","status":"SUCCESS","response":"42","dur
 		}
 	})
 
+	t.Run("passes --model flag when model specified", func(t *testing.T) {
+		bin := createMockAgyBin(t, `
+echo "$*" | grep -q -- "--model gemini-4-carbon-low" || { echo "missing --model flag: $*" >&2; exit 1; }
+echo '{"conversation_id":"conv-openai-2","status":"SUCCESS","response":"ok","duration_seconds":0.2,"num_turns":1,"usage":{"input_tokens":5,"output_tokens":1,"total_tokens":6}}'
+`)
+		h := New(Config{
+			AgyBin:         bin,
+			DefaultWorkDir: t.TempDir(),
+			ExecTimeout:    5 * time.Second,
+			MaxConcurrent:  1,
+		})
+
+		body := `{"model":"gemini-4-carbon-low","messages":[{"role":"user","content":"hi"}]}`
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(body))
+		rec := httptest.NewRecorder()
+		h.Routes().ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("rejects empty model", func(t *testing.T) {
+		h := New(Config{
+			AgyBin:         "true",
+			DefaultWorkDir: t.TempDir(),
+			ExecTimeout:    5 * time.Second,
+			MaxConcurrent:  1,
+		})
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(`{"messages":[{"role":"user","content":"hi"}]}`))
+		rec := httptest.NewRecorder()
+		h.Routes().ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("rejects invalid model from agy", func(t *testing.T) {
+		bin := createMockAgyBin(t, `
+echo 'error: invalid model selection (--model "bad-model" --effort ""): model bad-model is not recognized as a known model' >&2
+exit 1
+`)
+		h := New(Config{
+			AgyBin:         bin,
+			DefaultWorkDir: t.TempDir(),
+			ExecTimeout:    5 * time.Second,
+			MaxConcurrent:  1,
+		})
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(`{"model":"bad-model","messages":[{"role":"user","content":"hi"}]}`))
+		rec := httptest.NewRecorder()
+		h.Routes().ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body.String())
+		}
+		if !bytes.Contains(rec.Body.Bytes(), []byte("Invalid model name passed in model=bad-model")) {
+			t.Fatalf("unexpected error body: %s", rec.Body.String())
+		}
+	})
+
 	t.Run("rejects empty messages", func(t *testing.T) {
 		h := New(Config{
 			AgyBin:         "true",

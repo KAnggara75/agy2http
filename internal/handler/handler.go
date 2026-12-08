@@ -120,7 +120,12 @@ func (h *Handler) resolveWorkDir(reqWorkDir string) (string, int, string) {
 	return workDir, 0, ""
 }
 
-func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir string) (*dto.AgyCLIOutput, int, string, string) {
+func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir, model string) (*dto.AgyCLIOutput, int, string, string) {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return nil, http.StatusBadRequest, "invalid_request_error", "model is required"
+	}
+
 	// 1. Per-session lock mencegah korupsi state jika conversation_id yang sama dipanggil paralel
 	if conversationID != "" {
 		mu := h.getConvLock(conversationID)
@@ -140,6 +145,7 @@ func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir st
 	args := []string{
 		"--output-format", "json",
 		"--disable-slash-commands",
+		"--model", model,
 	}
 	if conversationID != "" {
 		args = append(args, resumeFlag, conversationID)
@@ -179,6 +185,9 @@ func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir st
 		)
 
 		lowerErr := strings.ToLower(errMsg + " " + stdout.String())
+		if strings.Contains(lowerErr, "invalid model selection") || strings.Contains(lowerErr, "is not recognized as a known model") {
+			return nil, http.StatusBadRequest, "invalid_model", ""
+		}
 		if strings.Contains(lowerErr, "login") || strings.Contains(lowerErr, "oauth") || strings.Contains(lowerErr, "unauthenticated") {
 			return nil, http.StatusUnauthorized, "oauth_session_expired", "agy requires interactive OAuth re-authentication on host"
 		}

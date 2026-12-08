@@ -9,6 +9,22 @@ import (
 	"github.com/kanggara75/agy2http/internal/dto"
 )
 
+func writeInvalidModelError(w http.ResponseWriter, model string) {
+	msg := "/chat/completions: Invalid model name passed in model=" + model + ". Call `/v1/models` to view available models for your key."
+	w.WriteHeader(http.StatusBadRequest)
+	json.NewEncoder(w).Encode(map[string]any{
+		"error": map[string]any{
+			"message": msg,
+			"type":    "invalid_request_error",
+			"param":   nil,
+			"code":    "400",
+			"provider_specific_fields": map[string]string{
+				"error": msg,
+			},
+		},
+	})
+}
+
 func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
@@ -16,6 +32,12 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		w.Write([]byte(`{"error":{"message":"invalid json payload","type":"invalid_request_error"}}`))
+		return
+	}
+
+	model := strings.TrimSpace(req.Model)
+	if model == "" {
+		writeInvalidModelError(w, model)
 		return
 	}
 
@@ -54,8 +76,12 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	parsed, statusCode, errCode, detail := h.executeAgy(r, prompt, req.ConversationID, workDir)
+	parsed, statusCode, errCode, detail := h.executeAgy(r, prompt, req.ConversationID, workDir, req.Model)
 	if statusCode != 0 {
+		if errCode == "invalid_model" {
+			writeInvalidModelError(w, model)
+			return
+		}
 		errType := "server_error"
 		switch statusCode {
 		case http.StatusUnauthorized:
@@ -76,11 +102,6 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 			},
 		})
 		return
-	}
-
-	model := req.Model
-	if model == "" {
-		model = "agy"
 	}
 
 	promptTokens := usageInt(parsed.Usage, "input_tokens")
