@@ -3,7 +3,9 @@ package handler
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -39,6 +41,21 @@ type Handler struct {
 	execTimeout    time.Duration
 	sem            chan struct{}
 	convLocks      sync.Map // map[string]*sync.Mutex
+	prefixToConv   sync.Map // map[string]string (sha256(prefix) -> conversation_id)
+}
+
+func hashMessagesPrefix(msgs []dto.OpenAIChatMessage) string {
+	h := sha256.New()
+	for _, m := range msgs {
+		if strings.EqualFold(strings.TrimSpace(m.Role), "system") {
+			continue
+		}
+		h.Write([]byte(strings.ToLower(strings.TrimSpace(m.Role))))
+		h.Write([]byte{0})
+		h.Write([]byte(strings.TrimSpace(m.Content)))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func detectAgyVersion(agyBin string) string {
