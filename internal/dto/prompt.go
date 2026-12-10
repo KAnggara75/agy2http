@@ -13,4 +13,5 @@ type AgyCLIOutput struct {
 	DurationSeconds float64        `json:"duration_seconds"`
 	NumTurns        int            `json:"num_turns"`
 	Usage           map[string]any `json:"usage"`
+	DeniedActions   []any          `json:"denied_actions,omitempty"`
 }

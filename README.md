@@ -40,10 +40,10 @@ go build -ldflags="-s -w" -o agy2http ./cmd/agy2http
 | :--- | :--- | :--- |
 | `AGY2HTTP_ADDR` | `127.0.0.1:8085` | HTTP server bind address and port. |
 | `AGY2HTTP_BIN` | `agy` | Path or binary name of `agy` CLI. |
-| `AGY2HTTP_WORKDIR` | `/tmp/agy2http-workspaces` | Base sandbox directory for `work_dir`. |
+| `AGY2HTTP_WORKDIR` | `/var/lib/agy2http/workspaces` | Base sandbox directory for `work_dir`. |
 | `AGY2HTTP_API_KEY` | `""` (empty) | Bearer token for `/v1/*` endpoints. Auth is bypassed if empty. |
 | `AGY2HTTP_MAX_CONCURRENT` | `3` | Maximum concurrent `agy` processes. |
-| `AGY2HTTP_TIMEOUT_SEC` | `85` | Execution timeout per request in seconds (`WriteTimeout` = `timeout + 10s`). |
+| `AGY2HTTP_TIMEOUT_SEC` | `180` | Execution timeout per request in seconds (`WriteTimeout` = `timeout + 10s`). |
 
 ---
 

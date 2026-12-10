@@ -34,10 +34,10 @@ func envIntOrDefault(key string, fallback int) int {
 func main() {
 	apiKey := os.Getenv("AGY2HTTP_API_KEY")
 	agyBin := envOrDefault("AGY2HTTP_BIN", "agy")
-	timeoutSec := envIntOrDefault("AGY2HTTP_TIMEOUT_SEC", 85)
+	timeoutSec := envIntOrDefault("AGY2HTTP_TIMEOUT_SEC", 180)
 	listenAddr := envOrDefault("AGY2HTTP_ADDR", "127.0.0.1:8085")
 	maxConcurrent := envIntOrDefault("AGY2HTTP_MAX_CONCURRENT", 3)
-	baseWorkDir := envOrDefault("AGY2HTTP_WORKDIR", "/tmp/agy2http-workspaces")
+	baseWorkDir := envOrDefault("AGY2HTTP_WORKDIR", "/var/lib/agy2http/workspaces")
 
 	execTimeout := time.Duration(timeoutSec) * time.Second
 
