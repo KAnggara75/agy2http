@@ -246,6 +246,35 @@ echo '{"conversation_id":"conv-stream-1","status":"SUCCESS","response":"hello st
 		}
 	})
 
+	t.Run("passes --sandbox, --settings, and handles denied_actions fallback", func(t *testing.T) {
+		bin := createMockAgyBin(t, `
+echo "$*" | grep -q -- "--sandbox" || { echo "missing --sandbox: $*" >&2; exit 1; }
+echo "$*" | grep -q -- "--settings" || { echo "missing --settings: $*" >&2; exit 1; }
+echo '{"conversation_id":"conv-denied-1","status":"SUCCESS","response":"","denied_actions":[{"tool":"command"}],"duration_seconds":0.2,"num_turns":1,"usage":{"total_tokens":5}}'
+`)
+		h := New(Config{
+			AgyBin:         bin,
+			DefaultWorkDir: t.TempDir(),
+			ExecTimeout:    5 * time.Second,
+			MaxConcurrent:  1,
+		})
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(`{"model":"gemini-4-carbon-low","messages":[{"role":"user","content":"run ls"}]}`))
+		rec := httptest.NewRecorder()
+		h.Routes().ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+		}
+		var out dto.OpenAIChatResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if out.Choices[0].Message.Content == "" {
+			t.Fatalf("expected fallback message for denied_actions, got empty content")
+		}
+	})
+
 	t.Run("rejects empty messages", func(t *testing.T) {
 		h := New(Config{
 			AgyBin:         "true",
