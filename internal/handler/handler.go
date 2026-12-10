@@ -36,15 +36,19 @@ type Config struct {
 }
 
 type Handler struct {
-	agyBin         string
-	agyVersion     string
-	defaultWorkDir string
-	apiKey         string
-	settingsPath   string
-	execTimeout    time.Duration
-	sem            chan struct{}
-	convLocks      sync.Map // map[string]*sync.Mutex
-	prefixToConv   sync.Map // map[string]string (sha256(prefix) -> conversation_id)
+	agyBin            string
+	agyVersion        string
+	defaultWorkDir    string
+	apiKey            string
+	settingsPath      string
+	execTimeout       time.Duration
+	sem               chan struct{}
+	convLocks         sync.Map // map[string]*sync.Mutex
+	prefixToConv      sync.Map // map[string]string (sha256(prefix) -> conversation_id)
+	modelsCacheMu     sync.RWMutex
+	modelsCache       []dto.OpenAIModel
+	modelsCacheExpiry time.Time
+	modelsCacheTTL    time.Duration
 }
 
 func hashMessagesPrefix(msgs []dto.OpenAIChatMessage) string {
@@ -112,6 +116,7 @@ func New(cfg Config) *Handler {
 		settingsPath:   settingsPath,
 		execTimeout:    cfg.ExecTimeout,
 		sem:            make(chan struct{}, maxConcurrent),
+		modelsCacheTTL: 5 * time.Minute,
 	}
 }
 

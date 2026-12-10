@@ -15,6 +15,19 @@ import (
 func (h *Handler) Models(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
+	h.modelsCacheMu.RLock()
+	if time.Now().Before(h.modelsCacheExpiry) && len(h.modelsCache) > 0 {
+		cached := append([]dto.OpenAIModel(nil), h.modelsCache...)
+		h.modelsCacheMu.RUnlock()
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(dto.OpenAIModelsResponse{
+			Object: "list",
+			Data:   cached,
+		})
+		return
+	}
+	h.modelsCacheMu.RUnlock()
+
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
@@ -52,6 +65,13 @@ func (h *Handler) Models(w http.ResponseWriter, r *http.Request) {
 			OwnedBy: "agy",
 			Name:    name,
 		})
+	}
+
+	if h.modelsCacheTTL > 0 && len(models) > 0 {
+		h.modelsCacheMu.Lock()
+		h.modelsCache = append([]dto.OpenAIModel(nil), models...)
+		h.modelsCacheExpiry = time.Now().Add(h.modelsCacheTTL)
+		h.modelsCacheMu.Unlock()
 	}
 
 	w.WriteHeader(http.StatusOK)
