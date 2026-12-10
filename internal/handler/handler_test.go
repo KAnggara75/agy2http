@@ -405,3 +405,60 @@ fi
 		}
 	})
 }
+
+func TestPersistentWorkerPool(t *testing.T) {
+	counterFile := filepath.Join(t.TempDir(), "starts")
+	bin := createMockAgyBin(t, `
+if [ "$1" = "--version" ]; then
+  echo "1.5.27"
+  exit 0
+fi
+echo start >> "`+counterFile+`"
+echo '{"event":"init","conversation_id":"conv-persist-1"}'
+while IFS= read -r line; do
+  if echo "$line" | grep -q "turn2"; then
+    echo '{"event":"step_update","step_update":{"step_type":"agent_response","state":"ACTIVE","text_delta":"part1 "}}'
+    echo '{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE","text_delta":"part2"}}'
+    echo '{"event":"result","result":{"conversation_id":"conv-persist-1","status":"SUCCESS","response":"part1 part2","duration_seconds":0.1,"num_turns":2,"usage":{"input_tokens":5,"output_tokens":2,"total_tokens":7}}}'
+  else
+    echo '{"event":"result","result":{"conversation_id":"conv-persist-1","status":"SUCCESS","response":"turn1-ok","duration_seconds":0.1,"num_turns":1,"usage":{"input_tokens":5,"output_tokens":2,"total_tokens":7}}}'
+  fi
+done
+`)
+	h := New(Config{
+		AgyBin:            bin,
+		DefaultWorkDir:    t.TempDir(),
+		ExecTimeout:       5 * time.Second,
+		MaxConcurrent:     1,
+		PersistentWorkers: true,
+	})
+	defer h.Close()
+
+	// Turn 1 (non-streaming)
+	req1 := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(`{"model":"gemini-4-hydrogen-low","messages":[{"role":"user","content":"turn1"}]}`))
+	rec1 := httptest.NewRecorder()
+	h.Routes().ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("turn 1 expected 200, got %d: %s", rec1.Code, rec1.Body.String())
+	}
+
+	// Turn 2 (streaming with conversation_id reuse)
+	req2 := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(`{"model":"gemini-4-hydrogen-low","conversation_id":"conv-persist-1","stream":true,"messages":[{"role":"user","content":"turn2"}]}`))
+	rec2 := httptest.NewRecorder()
+	h.Routes().ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("turn 2 expected 200, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+	if !bytes.Contains(rec2.Body.Bytes(), []byte("part1 ")) || !bytes.Contains(rec2.Body.Bytes(), []byte("part2")) || !bytes.Contains(rec2.Body.Bytes(), []byte("data: [DONE]")) {
+		t.Fatalf("unexpected streaming output: %s", rec2.Body.String())
+	}
+
+	// Verify only 1 worker process was started for both turns
+	data, err := os.ReadFile(counterFile)
+	if err != nil {
+		t.Fatalf("failed to read counter file: %v", err)
+	}
+	if len(bytes.Split(bytes.TrimSpace(data), []byte("\n"))) != 1 {
+		t.Fatalf("expected 1 persistent worker start, got %q", string(data))
+	}
+}

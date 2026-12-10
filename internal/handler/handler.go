@@ -28,11 +28,12 @@ const (
 )
 
 type Config struct {
-	AgyBin         string
-	DefaultWorkDir string
-	APIKey         string
-	ExecTimeout    time.Duration
-	MaxConcurrent  int
+	AgyBin            string
+	DefaultWorkDir    string
+	APIKey            string
+	ExecTimeout       time.Duration
+	MaxConcurrent     int
+	PersistentWorkers bool
 }
 
 type Handler struct {
@@ -49,6 +50,7 @@ type Handler struct {
 	modelsCache       []dto.OpenAIModel
 	modelsCacheExpiry time.Time
 	modelsCacheTTL    time.Duration
+	pool              *workerPool
 }
 
 func hashMessagesPrefix(msgs []dto.OpenAIChatMessage) string {
@@ -107,7 +109,11 @@ func New(cfg Config) *Handler {
 	}
 	agyVersion := detectAgyVersion(cfg.AgyBin)
 	settingsPath := ensureHardenedSettingsFile()
-	slog.Info("agy cli detected", "bin", cfg.AgyBin, "version", agyVersion)
+	slog.Info("agy cli detected", "bin", cfg.AgyBin, "version", agyVersion, "persistent_workers", cfg.PersistentWorkers)
+	var pool *workerPool
+	if cfg.PersistentWorkers {
+		pool = newWorkerPool(cfg.AgyBin, settingsPath, maxConcurrent)
+	}
 	return &Handler{
 		agyBin:         cfg.AgyBin,
 		agyVersion:     agyVersion,
@@ -117,6 +123,13 @@ func New(cfg Config) *Handler {
 		execTimeout:    cfg.ExecTimeout,
 		sem:            make(chan struct{}, maxConcurrent),
 		modelsCacheTTL: 5 * time.Minute,
+		pool:           pool,
+	}
+}
+
+func (h *Handler) Close() {
+	if h.pool != nil {
+		h.pool.closeAll()
 	}
 }
 
@@ -193,6 +206,13 @@ func (w *authDetectWriter) Write(p []byte) (int, error) {
 }
 
 func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir, model string) (*dto.AgyCLIOutput, int, string, string) {
+	return h.executeAgyStream(r, prompt, conversationID, workDir, model, nil)
+}
+
+func (h *Handler) executeAgyStream(r *http.Request, prompt, conversationID, workDir, model string, onDelta func(string)) (*dto.AgyCLIOutput, int, string, string) {
+	if h.pool != nil {
+		return h.executeAgyPersistent(r, prompt, conversationID, workDir, model, onDelta)
+	}
 	model = strings.TrimSpace(model)
 	if model == "" {
 		return nil, http.StatusBadRequest, "invalid_request_error", "model is required"
