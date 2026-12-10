@@ -1,7 +1,7 @@
 # AGENTS.md — `agy2http`
 
 ## Project Overview
-`agy2http` is a lightweight Go HTTP-to-CLI bridge for `agy` (Google Antigravity CLI), following `golang-standards/project-layout` (`cmd/agy2http/`, `internal/server/`).
+`agy2http` is a lightweight Go HTTP-to-CLI bridge for `agy` (Google Antigravity CLI), following `golang-standards/project-layout` (`cmd/agy2http/`, `internal/dto/`, `internal/handler/`).
 
 ## Baseline Context
 - [.context/PROJECT_CONTEXT.md](.context/PROJECT_CONTEXT.md) — Purpose, boundaries, actors, and runtime constraints.
