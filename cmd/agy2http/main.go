@@ -38,16 +38,19 @@ func main() {
 	listenAddr := envOrDefault("AGY2HTTP_ADDR", "127.0.0.1:8085")
 	maxConcurrent := envIntOrDefault("AGY2HTTP_MAX_CONCURRENT", 3)
 	baseWorkDir := envOrDefault("AGY2HTTP_WORKDIR", "/var/lib/agy2http/workspaces")
+	persistentWorkers := strings.ToLower(envOrDefault("AGY2HTTP_PERSISTENT_WORKERS", "true")) != "false"
 
 	execTimeout := time.Duration(timeoutSec) * time.Second
 
 	h := handler.New(handler.Config{
-		AgyBin:         agyBin,
-		DefaultWorkDir: baseWorkDir,
-		APIKey:         apiKey,
-		ExecTimeout:    execTimeout,
-		MaxConcurrent:  maxConcurrent,
+		AgyBin:            agyBin,
+		DefaultWorkDir:    baseWorkDir,
+		APIKey:            apiKey,
+		ExecTimeout:       execTimeout,
+		MaxConcurrent:     maxConcurrent,
+		PersistentWorkers: persistentWorkers,
 	})
+	defer h.Close()
 
 	httpServer := &http.Server{
 		Addr:         listenAddr,

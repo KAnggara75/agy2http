@@ -90,8 +90,48 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	parsed, statusCode, errCode, detail := h.executeAgy(r, prompt, convID, workDir, req.Model)
+	var onDelta func(string)
+	var streamStarted bool
+	if req.Stream && h.pool != nil {
+		onDelta = func(delta string) {
+			if !streamStarted {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.Header().Set("Cache-Control", "no-cache")
+				w.Header().Set("Connection", "keep-alive")
+				w.WriteHeader(http.StatusOK)
+				streamStarted = true
+			}
+			chunk := dto.OpenAIChatChunkResponse{
+				ID:      "chatcmpl-" + convID,
+				Object:  "chat.completion.chunk",
+				Created: time.Now().Unix(),
+				Model:   model,
+				Choices: []dto.OpenAIChatChunkChoice{
+					{
+						Index: 0,
+						Delta: dto.OpenAIChatChunkDelta{
+							Role:    "assistant",
+							Content: delta,
+						},
+						FinishReason: nil,
+					},
+				},
+				ConversationID: convID,
+			}
+			if b, err := json.Marshal(chunk); err == nil {
+				fmt.Fprintf(w, "data: %s\n\n", b)
+				if flusher, ok := w.(http.Flusher); ok {
+					flusher.Flush()
+				}
+			}
+		}
+	}
+
+	parsed, statusCode, errCode, detail := h.executeAgyStream(r, prompt, convID, workDir, req.Model, onDelta)
 	if statusCode != 0 {
+		if streamStarted {
+			return
+		}
 		if errCode == "invalid_model" {
 			writeInvalidModelError(w, model)
 			return
@@ -127,6 +167,31 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Stream {
+		if streamStarted {
+			stopReason := "stop"
+			doneChunk := dto.OpenAIChatChunkResponse{
+				ID:      "chatcmpl-" + parsed.ConversationID,
+				Object:  "chat.completion.chunk",
+				Created: time.Now().Unix(),
+				Model:   model,
+				Choices: []dto.OpenAIChatChunkChoice{
+					{
+						Index:        0,
+						Delta:        dto.OpenAIChatChunkDelta{},
+						FinishReason: &stopReason,
+					},
+				},
+				ConversationID: parsed.ConversationID,
+			}
+			if b, err := json.Marshal(doneChunk); err == nil {
+				fmt.Fprintf(w, "data: %s\n\n", b)
+			}
+			fmt.Fprint(w, "data: [DONE]\n\n")
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			return
+		}
 		writeChatCompletionStream(w, model, parsed)
 		return
 	}
