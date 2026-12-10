@@ -218,6 +218,34 @@ sleep 10
 		}
 	})
 
+	t.Run("streams SSE chunks when stream is true", func(t *testing.T) {
+		bin := createMockAgyBin(t, `
+echo '{"conversation_id":"conv-stream-1","status":"SUCCESS","response":"hello stream","duration_seconds":0.2,"num_turns":1,"usage":{"total_tokens":5}}'
+`)
+		h := New(Config{
+			AgyBin:         bin,
+			DefaultWorkDir: t.TempDir(),
+			ExecTimeout:    5 * time.Second,
+			MaxConcurrent:  1,
+		})
+
+		body := `{"model":"gemini-4-carbon-low","stream":true,"messages":[{"role":"user","content":"hi"}]}`
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(body))
+		rec := httptest.NewRecorder()
+		h.Routes().ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+		}
+		if ct := rec.Header().Get("Content-Type"); ct != "text/event-stream" {
+			t.Fatalf("expected text/event-stream, got %q", ct)
+		}
+		out := rec.Body.String()
+		if !bytes.Contains([]byte(out), []byte("chat.completion.chunk")) || !bytes.Contains([]byte(out), []byte("hello stream")) || !bytes.Contains([]byte(out), []byte("data: [DONE]")) {
+			t.Fatalf("unexpected SSE body: %s", out)
+		}
+	})
+
 	t.Run("rejects empty messages", func(t *testing.T) {
 		h := New(Config{
 			AgyBin:         "true",
