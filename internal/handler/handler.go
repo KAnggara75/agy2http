@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/kanggara75/agy2http/internal/dto"
@@ -211,6 +212,13 @@ func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir, m
 	cmd := exec.CommandContext(ctx, h.agyBin, args...)
 	cmd.Dir = workDir
 	cmd.Env = append(os.Environ(), "BROWSER=true")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil
+	}
 
 	var stdout, stderr bytes.Buffer
 	authDetected := false

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -104,6 +105,11 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Stream {
+		writeChatCompletionStream(w, model, parsed)
+		return
+	}
+
 	promptTokens := usageInt(parsed.Usage, "input_tokens")
 	completionTokens := usageInt(parsed.Usage, "output_tokens")
 	totalTokens := usageInt(parsed.Usage, "total_tokens")
@@ -136,4 +142,61 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(resp)
+}
+
+func writeChatCompletionStream(w http.ResponseWriter, model string, parsed *dto.AgyCLIOutput) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+
+	created := time.Now().Unix()
+	id := "chatcmpl-" + parsed.ConversationID
+
+	writeChunk := func(chunk dto.OpenAIChatChunkResponse) {
+		b, err := json.Marshal(chunk)
+		if err != nil {
+			return
+		}
+		fmt.Fprintf(w, "data: %s\n\n", b)
+	}
+
+	writeChunk(dto.OpenAIChatChunkResponse{
+		ID:      id,
+		Object:  "chat.completion.chunk",
+		Created: created,
+		Model:   model,
+		Choices: []dto.OpenAIChatChunkChoice{
+			{
+				Index: 0,
+				Delta: dto.OpenAIChatChunkDelta{
+					Role:    "assistant",
+					Content: parsed.Response,
+				},
+				FinishReason: nil,
+			},
+		},
+		ConversationID: parsed.ConversationID,
+	})
+
+	stopReason := "stop"
+	writeChunk(dto.OpenAIChatChunkResponse{
+		ID:      id,
+		Object:  "chat.completion.chunk",
+		Created: created,
+		Model:   model,
+		Choices: []dto.OpenAIChatChunkChoice{
+			{
+				Index:        0,
+				Delta:        dto.OpenAIChatChunkDelta{},
+				FinishReason: &stopReason,
+			},
+		},
+		ConversationID: parsed.ConversationID,
+	})
+
+	fmt.Fprint(w, "data: [DONE]\n\n")
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
 }
