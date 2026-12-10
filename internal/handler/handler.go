@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -36,9 +37,31 @@ type Handler struct {
 	agyVersion     string
 	defaultWorkDir string
 	apiKey         string
+	settingsPath   string
 	execTimeout    time.Duration
 	sem            chan struct{}
 	convLocks      sync.Map // map[string]*sync.Mutex
+}
+
+const hardenedSettingsJSON = `{
+  "toolPermission": "strict",
+  "agentMode": "plan",
+  "allowNonWorkspaceAccess": false,
+  "permissions": {
+    "allow": [],
+    "deny": ["command(*)", "write_file(*)", "read_file(*)", "read_url(*)", "mcp(*)"]
+  },
+  "statusLine": false,
+  "title": false
+}`
+
+func ensureHardenedSettingsFile() string {
+	path := filepath.Join(os.TempDir(), "agy2http-hardened-settings.json")
+	if err := os.WriteFile(path, []byte(hardenedSettingsJSON), 0o600); err != nil {
+		slog.Warn("failed to write hardened settings file", "path", path, "error", err)
+		return ""
+	}
+	return path
 }
 
 func detectAgyVersion(agyBin string) string {
@@ -61,12 +84,14 @@ func New(cfg Config) *Handler {
 		maxConcurrent = 3
 	}
 	agyVersion := detectAgyVersion(cfg.AgyBin)
+	settingsPath := ensureHardenedSettingsFile()
 	slog.Info("agy cli detected", "bin", cfg.AgyBin, "version", agyVersion)
 	return &Handler{
 		agyBin:         cfg.AgyBin,
 		agyVersion:     agyVersion,
 		defaultWorkDir: cfg.DefaultWorkDir,
 		apiKey:         cfg.APIKey,
+		settingsPath:   settingsPath,
 		execTimeout:    cfg.ExecTimeout,
 		sem:            make(chan struct{}, maxConcurrent),
 	}
@@ -169,7 +194,11 @@ func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir, m
 	args := []string{
 		"--output-format", "json",
 		"--disable-slash-commands",
+		"--sandbox",
 		"--model", model,
+	}
+	if h.settingsPath != "" {
+		args = append(args, "--settings", h.settingsPath)
 	}
 	if conversationID != "" {
 		args = append(args, resumeFlag, conversationID)
@@ -245,6 +274,10 @@ func (h *Handler) executeAgy(r *http.Request, prompt, conversationID, workDir, m
 	if err := json.Unmarshal(rawOut[jsonStart:], &parsed); err != nil {
 		slog.Error("failed to unmarshal agy json", "error", err, "raw", string(rawOut[jsonStart:]))
 		return nil, http.StatusBadGateway, "failed to parse agy response", ""
+	}
+
+	if parsed.Status == "SUCCESS" && strings.TrimSpace(parsed.Response) == "" && len(parsed.DeniedActions) > 0 {
+		parsed.Response = fmt.Sprintf("Action denied by strict sandbox policy (%d denied action(s)).", len(parsed.DeniedActions))
 	}
 
 	slog.Info("agy execution completed",
