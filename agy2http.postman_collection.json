@@ -2,11 +2,8 @@
   "info": {
     "_postman_id": "08982b52-5ccd-4742-a7ed-ba48fbe36554",
     "name": "agy2http",
-    "description": "Postman collection for agy2http (Antigravity CLI to HTTP API Bridge).",
+    "description": "Postman collection for agy2http (Antigravity CLI to HTTP API Bridge) with persistent worker pool support.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "createdAt": "2026-12-08T06:58:30.000Z",
-    "updatedAt": "2026-12-08T12:16:46.000Z",
-    "lastUpdatedBy": "14043342",
     "uid": "14043342-08982b52-5ccd-4742-a7ed-ba48fbe36554"
   },
   "item": [
@@ -27,13 +24,40 @@
         },
         "description": "Checks whether the agy CLI binary is available and executable."
       },
-      "response": [],
-      "createdAt": "2026-12-08T06:58:31.000Z",
-      "updatedAt": "2026-12-08T06:58:31.000Z",
-      "uid": "14043342-c448a1fb-894f-4898-a126-8881400f99b8"
+      "response": []
     },
     {
-      "name": "Chat Completions (OpenAI Standard)",
+      "name": "models",
+      "id": "e54feb58-f031-4207-8218-586886c67d12",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{api_key}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{agy2http_url}}/v1/models",
+          "host": [
+            "{{agy2http_url}}"
+          ],
+          "path": [
+            "v1",
+            "models"
+          ]
+        },
+        "description": "Lists available models from agy CLI (cached in-memory for 5 minutes)."
+      },
+      "response": []
+    },
+    {
+      "name": "Chat Completions — Turn 1 (Start Worker)",
       "event": [
         {
           "listen": "test",
@@ -67,15 +91,11 @@
           {
             "key": "Content-Type",
             "value": "application/json"
-          },
-          {
-            "key": "X-Conversation-ID",
-            "value": "{{conversation_id}}"
           }
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n    \"model\": \"gemini-4-hydrogen-low\",\n    \"messages\": [\n        {\n            \"role\": \"user\",\n            \"content\": \"Sebutkan 1 angka acak antara 1-1024.\"\n        }\n    ]\n}",
+          "raw": "{\n  \"model\": \"gemini-4-hydrogen-low\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Sebutkan hanya angka 42.\"\n    }\n  ]\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -93,32 +113,13 @@
             "completions"
           ]
         },
-        "description": "OpenAI-compatible Chat Completions endpoint."
+        "description": "Starts a new conversation and warm persistent worker, saving conversation_id to collection variables."
       },
-      "response": [],
-      "createdAt": "2026-12-08T11:51:42.000Z",
-      "updatedAt": "2026-12-10T03:19:12.000Z",
-      "uid": "14043342-c9e8d7a1-1234-4b56-9a78-112233445566"
+      "response": []
     },
     {
-      "name": "models",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "if (pm.response.code === 200) {",
-              "    const data = pm.response.json();",
-              "    if (data.conversation_id) {",
-              "        pm.collectionVariables.set(\"conversation_id\", data.conversation_id);",
-              "    }",
-              "}"
-            ]
-          }
-        }
-      ],
-      "id": "e54feb58-f031-4207-8218-586886c67d12",
+      "name": "Chat Completions — Turn 2 (Reuse Worker via conversation_id)",
+      "id": "d1a2b3c4-1111-4222-8333-444455556601",
       "request": {
         "auth": {
           "type": "bearer",
@@ -130,20 +131,16 @@
             }
           ]
         },
-        "method": "GET",
+        "method": "POST",
         "header": [
           {
             "key": "Content-Type",
             "value": "application/json"
-          },
-          {
-            "key": "X-Conversation-ID",
-            "value": "{{conversation_id}}"
           }
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n    \"model\": \"agy\",\n    \"messages\": [\n        {\n            \"role\": \"user\",\n            \"content\": \"Sebutkan 1 angka acak antara 1-100.\"\n        },\n        {\n            \"role\": \"assistant\",\n            \"content\": \"Angka acaknya adalah **42**.\"\n        },\n        {\n            \"role\": \"user\",\n            \"content\": \"Tambahkan 10 ke angka tadi.\"\n        }\n    ]\n}",
+          "raw": "{\n  \"model\": \"gemini-4-hydrogen-low\",\n  \"conversation_id\": \"{{conversation_id}}\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Kalikan angka yang barusan kamu sebutkan dengan 2.\"\n    }\n  ]\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -151,21 +148,109 @@
           }
         },
         "url": {
-          "raw": "{{agy2http_url}}/v1/models",
+          "raw": "{{agy2http_url}}/v1/chat/completions",
           "host": [
             "{{agy2http_url}}"
           ],
           "path": [
             "v1",
-            "models"
+            "chat",
+            "completions"
           ]
         },
-        "description": "OpenAI-compatible Chat Completions endpoint."
+        "description": "Reuses the warm persistent worker for {{conversation_id}} without cold-start overhead."
       },
-      "response": [],
-      "createdAt": "2026-12-08T12:16:46.000Z",
-      "updatedAt": "2026-12-08T12:18:03.000Z",
-      "uid": "14043342-e54feb58-f031-4207-8218-586886c67d12"
+      "response": []
+    },
+    {
+      "name": "Chat Completions — Turn 2 (Reuse Worker via History Prefix Hash)",
+      "id": "d1a2b3c4-2222-4333-8444-444455556602",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{api_key}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"model\": \"gemini-4-hydrogen-low\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Sebutkan hanya angka 42.\"\n    },\n    {\n      \"role\": \"assistant\",\n      \"content\": \"42\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Tambahkan 10 ke angka tadi.\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{agy2http_url}}/v1/chat/completions",
+          "host": [
+            "{{agy2http_url}}"
+          ],
+          "path": [
+            "v1",
+            "chat",
+            "completions"
+          ]
+        },
+        "description": "Hermes-style multi-turn request without conversation_id; automatically matched to the warm worker via SHA-256 history prefix hash."
+      },
+      "response": []
+    },
+    {
+      "name": "Chat Completions — Streaming SSE (stream: true)",
+      "id": "d1a2b3c4-3333-4444-8555-444455556603",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{api_key}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"model\": \"gemini-4-hydrogen-low\",\n  \"conversation_id\": \"{{conversation_id}}\",\n  \"stream\": true,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Jelaskan secara singkat apa itu Go.\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{agy2http_url}}/v1/chat/completions",
+          "host": [
+            "{{agy2http_url}}"
+          ],
+          "path": [
+            "v1",
+            "chat",
+            "completions"
+          ]
+        },
+        "description": "Real-time text_delta SSE streaming using the persistent worker pool."
+      },
+      "response": []
     }
   ],
   "variable": [
@@ -180,10 +265,6 @@
     {
       "key": "conversation_id",
       "value": ""
-    },
-    {
-      "key": "work_dir",
-      "value": "/tmp/agy2http-workspaces"
     }
   ]
 }
