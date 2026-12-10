@@ -8,6 +8,7 @@ type OpenAIChatMessage struct {
 type OpenAIChatRequest struct {
 	Model          string              `json:"model"`
 	Messages       []OpenAIChatMessage `json:"messages"`
+	Stream         bool                `json:"stream,omitempty"`
 	ConversationID string              `json:"conversation_id,omitempty"`
 	WorkDir        string              `json:"work_dir,omitempty"`
 }
@@ -45,4 +46,24 @@ type OpenAIModel struct {
 type OpenAIModelsResponse struct {
 	Object string        `json:"object"`
 	Data   []OpenAIModel `json:"data"`
+}
+
+type OpenAIChatChunkDelta struct {
+	Role    string `json:"role,omitempty"`
+	Content string `json:"content,omitempty"`
+}
+
+type OpenAIChatChunkChoice struct {
+	Index        int                  `json:"index"`
+	Delta        OpenAIChatChunkDelta `json:"delta"`
+	FinishReason *string              `json:"finish_reason"`
+}
+
+type OpenAIChatChunkResponse struct {
+	ID             string                  `json:"id"`
+	Object         string                  `json:"object"`
+	Created        int64                   `json:"created"`
+	Model          string                  `json:"model"`
+	Choices        []OpenAIChatChunkChoice `json:"choices"`
+	ConversationID string                  `json:"conversation_id,omitempty"`
 }
