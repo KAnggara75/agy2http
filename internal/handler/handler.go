@@ -32,13 +32,17 @@ type Config struct {
 }
 
 type Handler struct {
-	agyBin         string
-	agyVersion     string
-	defaultWorkDir string
-	apiKey         string
-	execTimeout    time.Duration
-	sem            chan struct{}
-	convLocks      sync.Map // map[string]*sync.Mutex
+	agyBin            string
+	agyVersion        string
+	defaultWorkDir    string
+	apiKey            string
+	execTimeout       time.Duration
+	sem               chan struct{}
+	convLocks         sync.Map // map[string]*sync.Mutex
+	modelsCacheMu     sync.RWMutex
+	modelsCache       []dto.OpenAIModel
+	modelsCacheExpiry time.Time
+	modelsCacheTTL    time.Duration
 }
 
 func detectAgyVersion(agyBin string) string {
@@ -69,6 +73,7 @@ func New(cfg Config) *Handler {
 		apiKey:         cfg.APIKey,
 		execTimeout:    cfg.ExecTimeout,
 		sem:            make(chan struct{}, maxConcurrent),
+		modelsCacheTTL: 5 * time.Minute,
 	}
 }
 

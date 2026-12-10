@@ -272,4 +272,37 @@ fi
 	if out.Data[1].ID != "claude-sonnet-5-5-medium" || out.Data[1].Name != "Claude Sonnet 5.5 (Medium)" {
 		t.Fatalf("unexpected second model: %+v", out.Data[1])
 	}
+
+	t.Run("serves cached models on subsequent requests", func(t *testing.T) {
+		counterFile := filepath.Join(t.TempDir(), "count")
+		cachedBin := createMockAgyBin(t, `
+if [ "$1" = "models" ]; then
+  echo x >> "`+counterFile+`"
+  echo "gemini-4-neon-high             Gemini 4 Neon (High)"
+fi
+`)
+		cachedHandler := New(Config{
+			AgyBin:         cachedBin,
+			DefaultWorkDir: t.TempDir(),
+			ExecTimeout:    5 * time.Second,
+			MaxConcurrent:  1,
+		})
+
+		for i := 0; i < 2; i++ {
+			req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+			rec := httptest.NewRecorder()
+			cachedHandler.Routes().ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("call %d expected 200, got %d", i+1, rec.Code)
+			}
+		}
+
+		data, err := os.ReadFile(counterFile)
+		if err != nil {
+			t.Fatalf("failed to read counter file: %v", err)
+		}
+		if len(bytes.Split(bytes.TrimSpace(data), []byte("\n"))) != 1 {
+			t.Fatalf("expected agy models to be invoked once, got %q", string(data))
+		}
+	})
 }
