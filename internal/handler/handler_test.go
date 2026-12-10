@@ -218,6 +218,48 @@ sleep 10
 		}
 	})
 
+	t.Run("resumes conversation automatically via history prefix hash", func(t *testing.T) {
+		bin := createMockAgyBin(t, `
+if echo "$*" | grep -q -- "--resume conv-hash-1"; then
+  echo '{"conversation_id":"conv-hash-1","status":"SUCCESS","response":"52","duration_seconds":0.2,"num_turns":1,"usage":{"total_tokens":10}}'
+else
+  echo '{"conversation_id":"conv-hash-1","status":"SUCCESS","response":"42","duration_seconds":0.2,"num_turns":1,"usage":{"total_tokens":10}}'
+fi
+`)
+		h := New(Config{
+			AgyBin:         bin,
+			DefaultWorkDir: t.TempDir(),
+			ExecTimeout:    5 * time.Second,
+			MaxConcurrent:  1,
+		})
+
+		// Turn 1
+		body1 := `{"model":"gemini-4-carbon-low","messages":[{"role":"system","content":"ts=1"},{"role":"user","content":"pick a number"}]}`
+		req1 := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(body1))
+		rec1 := httptest.NewRecorder()
+		h.Routes().ServeHTTP(rec1, req1)
+		if rec1.Code != http.StatusOK {
+			t.Fatalf("turn 1 expected 200, got %d: %s", rec1.Code, rec1.Body.String())
+		}
+
+		// Turn 2 with different system prompt (timestamp changed) should still match prefix hash
+		body2 := `{"model":"gemini-4-carbon-low","messages":[{"role":"system","content":"ts=2"},{"role":"user","content":"pick a number"},{"role":"assistant","content":"42"},{"role":"user","content":"add 10"}]}`
+		req2 := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(body2))
+		rec2 := httptest.NewRecorder()
+		h.Routes().ServeHTTP(rec2, req2)
+		if rec2.Code != http.StatusOK {
+			t.Fatalf("turn 2 expected 200, got %d: %s", rec2.Code, rec2.Body.String())
+		}
+
+		var out2 dto.OpenAIChatResponse
+		if err := json.Unmarshal(rec2.Body.Bytes(), &out2); err != nil {
+			t.Fatalf("failed to decode turn 2: %v", err)
+		}
+		if out2.Choices[0].Message.Content != "52" {
+			t.Fatalf("expected resumed response 52, got %q", out2.Choices[0].Message.Content)
+		}
+	})
+
 	t.Run("streams SSE chunks when stream is true", func(t *testing.T) {
 		bin := createMockAgyBin(t, `
 echo '{"conversation_id":"conv-stream-1","status":"SUCCESS","response":"hello stream","duration_seconds":0.2,"num_turns":1,"usage":{"total_tokens":5}}'
