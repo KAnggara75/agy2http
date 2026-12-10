@@ -69,6 +69,7 @@ const hardenedSettingsJSON = `{
   "toolPermission": "strict",
   "agentMode": "plan",
   "allowNonWorkspaceAccess": false,
+  "mcpServers": {},
   "permissions": {
     "allow": [],
     "deny": ["command(*)", "write_file(*)", "read_file(*)", "read_url(*)", "mcp(*)"]
